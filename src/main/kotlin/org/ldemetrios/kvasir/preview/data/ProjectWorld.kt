@@ -291,18 +291,38 @@ class ProjectCompilerService(val project: Project) : Disposable {
     fun registerDoc(path: String, doc: Document) = edited.put(path, doc)
     fun unregisterDoc(path: String) = edited.remove(path)
 
+    /**
+     * Computes the OS-relative path key used to store documents in [edited].
+     *
+     * The key is the path of [file] relative to the effective project root, using the
+     * OS-native file separator and *without* a leading separator character. This matches
+     * the key format produced by [resolveFile] so that in-memory document lookups work
+     * correctly regardless of whether [project.basePath] is null (lone file) or the file
+     * lives outside the project root (e.g. cross-drive on Windows).
+     */
+    fun docKey(file: VirtualFile): String {
+        val filePath = file.toNioPath()
+        val effectiveRoot = project.basePath?.let { base ->
+            val baseAsPath = Path.of(base)
+            if (filePath.startsWith(baseAsPath)) baseAsPath else filePath.parent
+        } ?: filePath.parent
+        return effectiveRoot.relativize(filePath).toString()
+    }
+
     private val scheduled = ConcurrentHashMap<VirtualFile, Unit>()
     private val reschedule = ConcurrentHashMap<VirtualFile, Unit>()
 
     fun resolveFile(
+        root: Path,
         mainFile: FileDescriptor,
         mode: SyntaxMode,
         file: FileDescriptor
     ): RResult<ByteArray, FileError> {
         return when (file.packageSpec?.namespace) {
             null -> {
-                // File in project
-                val cached = edited[file.virtualPath.replace("/", File.separator)]
+                // File in project — virtualPath always starts with '/', strip it for the map key
+                val osRelative = file.virtualPath.removePrefix("/").replace("/", File.separator)
+                val cached = edited[osRelative]
                 if (cached != null) {
                     val text = cached.text
                     RResult.Ok(
@@ -317,7 +337,7 @@ class ProjectCompilerService(val project: Project) : Disposable {
                         }.toByteArray()
                     )
                 } else {
-                    val absolutePath: String = project.basePath + file.virtualPath.replace("/", File.separator)
+                    val absolutePath: String = root.resolve(osRelative).toString()
                     val projectFile = LocalFileSystem.getInstance().findFileByPath(absolutePath)
                     when {
                         projectFile == null || !projectFile.exists() -> {
@@ -365,12 +385,17 @@ class ProjectCompilerService(val project: Project) : Disposable {
             return
         }
         ApplicationManager.getApplication().executeOnPooledThread {
+            val filePath = file.toNioPath()
+            val effectiveRoot = project.basePath?.let { base ->
+                val baseAsPath = Path.of(base)
+                if (filePath.startsWith(baseAsPath)) baseAsPath else filePath.parent
+            } ?: filePath.parent
             val currentMain =
-                FileDescriptor(null, "/" + Path.of(project.basePath).relativize(file.toNioPath()).toString().replace(File.separator, "/"))
+                FileDescriptor(null, "/" + effectiveRoot.relativize(filePath).toString().replace(File.separator, "/"))
             pool.withResource(true, true) {
                 checkInputs(colorsInput())
                 val fs = runtime!!.fileContextOf {
-                    resolveFile(currentMain, mode, it)
+                    resolveFile(effectiveRoot, currentMain, mode, it)
                 }
                 val result = try {
                     runtime!!.compileSvg(

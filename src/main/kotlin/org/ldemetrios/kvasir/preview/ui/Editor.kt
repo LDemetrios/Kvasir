@@ -16,8 +16,6 @@ import org.ldemetrios.kvasir.preview.data.KvasirVFSListener
 import org.ldemetrios.kvasir.preview.data.ProjectCompilerService
 import org.ldemetrios.tyko.compiler.SyntaxMode
 import java.beans.PropertyChangeListener
-import java.io.File
-import java.nio.file.Path
 import javax.swing.*
 
 class TypstWithPreviewProvider : FileEditorProvider, DumbAware {
@@ -62,10 +60,8 @@ class TypstPreviewFileEditor(private val f: VirtualFile, val project: Project, v
         val doc = FileDocumentManager.getInstance().getDocument(f)
         if (doc != null) {
             doc.addDocumentListener(this, this)
-            ProjectCompilerService.getInstance(project).registerDoc(
-                File.separator + Path.of(project.basePath).relativize(file.toNioPath()).toString(),
-                doc
-            )
+            val service = ProjectCompilerService.getInstance(project)
+            service.registerDoc(service.docKey(f), doc)
         }
         reload()
     }
@@ -74,9 +70,8 @@ class TypstPreviewFileEditor(private val f: VirtualFile, val project: Project, v
         RENDERER.close()
         val doc = FileDocumentManager.getInstance().getDocument(f)
         if (doc != null) {
-            ProjectCompilerService.getInstance(project).unregisterDoc(
-                File.separator + Path.of(project.basePath).relativize(file.toNioPath()).toString()
-            )
+            val service = ProjectCompilerService.getInstance(project)
+            service.unregisterDoc(service.docKey(f))
         }
     }
 

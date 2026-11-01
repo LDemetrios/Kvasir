@@ -19,8 +19,6 @@ import org.ldemetrios.kvasir.syntax.TypstMarkupFile
 import org.ldemetrios.kvasir.syntax.TypstMathFile
 import org.ldemetrios.tyko.compiler.Span
 import org.ldemetrios.tyko.compiler.Tracepoint
-import java.io.File
-import java.nio.file.Path
 
 
 class CompilationErrorAnnotator : ExternalAnnotator<VirtualFile, List<CompiledDoc>>() {
@@ -71,7 +69,8 @@ class CompilationErrorAnnotator : ExternalAnnotator<VirtualFile, List<CompiledDo
         val map = byteIndices.indices.associate { i -> byteIndices[i] to charIndices[i] }
 
         fun Long.resolve() = map[this.toInt()]!!.clip(from, to - 1)
-        val filePath = (File.separator + Path.of(file.project.basePath).relativize(file.virtualFile.toNioPath()).toString()).split(File.separator)
+        val service = ProjectCompilerService.getInstance(file.project)
+        val filePath = ("/" + service.docKey(file.virtualFile).replace(java.io.File.separator, "/")).split("/")
         val errors = annotationResult.flatMap { it.errors }.sumOf { it.trace.size + 1 }
 
         fun annotate(error: Boolean, idx: Int, span: Span, message: String) {
